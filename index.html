@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ludo Pro - Final Fix</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        :root { --bg: #0f172a; --panel: #1e293b; }
+        * { box-sizing: border-box; touch-action: none; user-select: none; }
+        body { background: var(--bg); color: white; font-family: sans-serif; margin: 0; display: flex; flex-direction: column; align-items: center; height: 100vh; overflow: hidden; }
+        .setup { position: fixed; inset: 0; background: var(--bg); z-index: 999; display: flex; flex-direction: column; justify-content: center; padding: 25px; }
+        input, select, button { padding: 15px; margin: 8px 0; border-radius: 12px; border: 1px solid #334155; font-size: 16px; width: 100%; outline: none; }
+        button { background: #10b981; color: white; font-weight: bold; border: none; cursor: pointer; }
+        .game-area { display: none; width: 100%; max-width: 450px; padding: 10px; flex-direction: column; gap: 5px; }
+        .board-box { background: white; border: 5px solid #334155; border-radius: 8px; width: 100%; aspect-ratio: 1/1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        .p-card { background: var(--panel); padding: 8px; border-radius: 12px; width: 48%; text-align: center; border: 2px solid transparent; opacity: 0.6; transition: 0.3s; }
+        .p-card.active { border-color: #fff; opacity: 1; box-shadow: 0 0 15px rgba(255,255,255,0.3); }
+        .dice { font-size: 45px; cursor: pointer; color: white; display: block; height: 50px; line-height: 50px; }
+        .name-label { font-size: 12px; font-weight: bold; display: block; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div id="setup" class="setup">
+    <h2 style="text-align:center; color:#3b82f6;">LUDO MULTIPLAYER</h2>
+    <input type="text" id="name" placeholder="Apna Naam">
+    <input type="text" id="room" placeholder="Room ID (Dono ka same rakhein)">
+    <select id="color">
+        <option value="Red">RED 🔴</option>
+        <option value="Green">GREEN 🟢</option>
+        <option value="Yellow">YELLOW 🟡</option>
+        <option value="Blue">BLUE 🔵</option>
+    </select>
+    <button onclick="start()">START GAME</button>
+</div>
+
+<div id="game" class="game-area">
+    <div style="display:flex; justify-content:space-between">
+        <div id="c-Red" class="p-card"><div class="dice" onclick="roll('Red')">⚀</div><span class="name-label" id="n-Red">RED</span></div>
+        <div id="c-Green" class="p-card"><div class="dice" onclick="roll('Green')">⚀</div><span class="name-label" id="n-Green">GREEN</span></div>
+    </div>
+    
+    <div class="board-box"><canvas id="canvas" width="600" height="600"></canvas></div>
+    
+    <div style="display:flex; justify-content:space-between">
+        <div id="c-Blue" class="p-card"><div class="dice" onclick="roll('Blue')">⚀</div><span class="name-label" id="n-Blue">BLUE</span></div>
+        <div id="c-Yellow" class="p-card"><div class="dice" onclick="roll('Yellow')">⚀</div><span class="name-label" id="n-Yellow">YELLOW</span></div>
+    </div>
+</div>
+
+<script>
+// AAPKA ASLI URL YAHAN HAI
+const config = { databaseURL: "https://salmabhh-bc872-default-rtdb.firebaseio.com" };
+firebase.initializeApp(config);
+const db = firebase.database();
+
+let myName, myRoom, myColor, turn = 'Red', dVal = 1, rolled = false;
+const cvs = document.getElementById('canvas'); const ctx = cvs.getContext('2d');
+const S = 40; const icons = ['⚀','⚁','⚂','⚃','⚄','⚅'];
+const COLORS = { Red: '#c62828', Green: '#2e7d32', Blue: '#1565c0', Yellow: '#f9a825' };
+
+let tokens = {
+    Red: { s: 0, c: COLORS.Red, p: [{pos:-1,hx:1.5,hy:1.5},{pos:-1,hx:4.5,hy:1.5},{pos:-1,hx:1.5,hy:4.5},{pos:-1,hx:4.5,hy:4.5}] },
+    Green: { s: 13, c: COLORS.Green, p: [{pos:-1,hx:10.5,hy:1.5},{pos:-1,hx:13.5,hy:1.5},{pos:-1,hx:10.5,hy:4.5},{pos:-1,hx:13.5,hy:4.5}] },
+    Yellow: { s: 26, c: COLORS.Yellow, p: [{pos:-1,hx:10.5,hy:10.5},{pos:-1,hx:13.5,hy:10.5},{pos:-1,hx:10.5,hy:13.5},{pos:-1,hx:13.5,hy:13.5}] },
+    Blue: { s: 39, c: COLORS.Blue, p: [{pos:-1,hx:1.5,hy:10.5},{pos:-1,hx:4.5,hy:10.5},{pos:-1,hx:1.5,hy:13.5},{pos:-1,hx:4.5,hy:13.5}] }
+};
+
+const path = [[1,6],[2,6],[3,6],[4,6],[5,6],[6,5],[6,4],[6,3],[6,2],[6,1],[6,0],[7,0],[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[9,6],[10,6],[11,6],[12,6],[13,6],[14,6],[14,7],[14,8],[13,8],[12,8],[11,8],[10,8],[9,8],[8,9],[8,10],[8,11],[8,12],[8,13],[8,14],[7,14],[6,14],[6,13],[6,12],[6,11],[6,10],[6,9],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8],[0,7],[0,6]];
+
+function start() {
+    myName = document.getElementById('name').value;
+    myRoom = document.getElementById('room').value;
+    myColor = document.getElementById('color').value;
+    if(!myName || !myRoom) return alert("Pehle Room ID aur Naam likho!");
+
+    db.ref('rooms/'+myRoom+'/players/'+myColor).set(myName);
+    document.getElementById('setup').style.display = 'none';
+    document.getElementById('game').style.display = 'flex';
+
+    db.ref('rooms/'+myRoom+'/players').on('value', snap => {
+        const ps = snap.val(); if(ps) for(let c in ps) document.getElementById('n-'+c).innerText = ps[c];
+    });
+
+    db.ref('rooms/'+myRoom+'/state').on('value', snap => {
+        const s = snap.val(); if(s) { tokens=s.tokens; turn=s.turn; dVal=s.dVal; rolled=s.rolled; updateUI(); }
+    });
+}
+
+function roll(c) {
+    if(c !== myColor || turn !== myColor || rolled) return;
+    dVal = Math.floor(Math.random()*6)+1;
+    rolled = true;
+    db.ref('rooms/'+myRoom+'/state').update({ dVal, rolled });
+}
+
+function updateUI() {
+    document.querySelectorAll('.p-card').forEach(c => c.classList.remove('active'));
+    document.getElementById('c-'+turn).classList.add('active');
+    document.getElementById('c-'+turn).querySelector('.dice').innerText = icons[dVal-1];
+    draw();
+}
+
+function draw() {
+    ctx.fillStyle = "white"; ctx.fillRect(0,0,600,600);
+    // Grid (Dotted for performance)
+    ctx.strokeStyle = "#eee"; for(let i=0;i<15;i++) for(let j=0;j<15;j++) ctx.strokeRect(i*S,j*S,S,S);
+    
+    for(let c in tokens) {
+        tokens[c].p.forEach(tk => {
+            let x, y;
+            if(tk.pos===-1){ x=tk.hx*S; y=tk.hy*S; }
+            else { let i=(tokens[c].s+tk.pos)%52; x=path[i][0]*S+20; y=path[i][1]*S+20; }
+            ctx.shadowBlur = 4; ctx.shadowColor = "rgba(0,0,0,0.3)";
+            ctx.fillStyle = tokens[c].c; ctx.beginPath(); ctx.arc(x,y,16,0,7); ctx.fill();
+            ctx.strokeStyle="white"; ctx.lineWidth=2; ctx.stroke();
+            ctx.shadowBlur = 0;
+        });
+    }
+}
+
+cvs.addEventListener('pointerdown', e => {
+    if(!rolled || turn !== myColor) return;
+    const rect = cvs.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) * (600/rect.width);
+    const my = (e.clientY - rect.top) * (600/rect.height);
+
+    tokens[turn].p.forEach(tk => {
+        let x, y;
+        if(tk.pos===-1){ x=tk.hx*S; y=tk.hy*S; }
+        else { let i=(tokens[turn].s+tk.pos)%52; x=path[i][0]*S+20; y=path[i][1]*S+20; }
+        
+        if(Math.hypot(mx-x, my-y) < 35) {
+            if(tk.pos===-1 && dVal===6) { tk.pos = 0; complete(); }
+            else if(tk.pos >= 0) { tk.pos += dVal; complete(); }
+        }
+    });
+});
+
+function complete() {
+    if(dVal !== 6) turn = (turn==='Red'?'Green':turn==='Green'?'Yellow':turn==='Yellow'?'Blue':'Red');
+    rolled = false;
+    db.ref('rooms/'+myRoom+'/state').set({tokens, turn, dVal, rolled});
+}
+draw();
+</script>
+</body>
+</html>
